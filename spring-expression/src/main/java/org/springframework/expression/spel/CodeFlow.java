@@ -15,6 +15,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.asm.ClassWriter;
+import org.springframework.asm.Label;
 import org.springframework.asm.MethodVisitor;
 import org.springframework.asm.Opcodes;
 import org.springframework.lang.Contract;
@@ -1009,6 +1010,9 @@ public class CodeFlow implements Opcodes {
 	/**
 	 * If the provided descriptor represents a {@link java.util.Optional}, insert
 	 * the necessary bytecode to unwrap it.
+	 * <p>If the provided descriptor represents {@link Object}, insert the
+	 * necessary bytecode to unwrap the value on the stack only if it is an
+	 * {@code Optional} at runtime, leaving any other value unchanged.
 	 * <p>An empty {@code Optional} will be replaced with {@code null}.
 	 * @param mv the method visitor into which instructions should be inserted
 	 * @param descriptor the descriptor of a type that may or may not need unwrapping
@@ -1022,6 +1026,18 @@ public class CodeFlow implements Opcodes {
 			// Invoke java.util.Optional.orElse(null)
 			mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/Optional", "orElse",
 					"(Ljava/lang/Object;)Ljava/lang/Object;", false);
+		}
+		else if ("Ljava/lang/Object".equals(descriptor)) {
+			// The value may still be an Optional at runtime, so check before unwrapping
+			Label notOptional = new Label();
+			mv.visitInsn(DUP);
+			mv.visitTypeInsn(INSTANCEOF, "java/util/Optional");
+			mv.visitJumpInsn(IFEQ, notOptional);
+			mv.visitTypeInsn(CHECKCAST, "java/util/Optional");
+			mv.visitInsn(ACONST_NULL);
+			mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/Optional", "orElse",
+					"(Ljava/lang/Object;)Ljava/lang/Object;", false);
+			mv.visitLabel(notOptional);
 		}
 	}
 

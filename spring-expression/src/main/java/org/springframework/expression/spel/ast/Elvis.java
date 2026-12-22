@@ -117,12 +117,8 @@ public class Elvis extends SpelNodeImpl {
 		this.children[0].generateCode(mv, cf);
 		String lastDesc = cf.lastDescriptor();
 		Assert.state(lastDesc != null, "No last descriptor");
-		if ("Ljava/util/Optional".equals(lastDesc)) {
-			CodeFlow.insertOptionalUnwrapIfNecessary(mv, lastDesc);
-		}
-		else {
-			CodeFlow.insertBoxIfNecessary(mv, lastDesc.charAt(0));
-		}
+		CodeFlow.insertOptionalUnwrapIfNecessary(mv, lastDesc);
+		CodeFlow.insertBoxIfNecessary(mv, lastDesc.charAt(0));
 		cf.exitCompilationScope();
 
 		mv.visitInsn(DUP);

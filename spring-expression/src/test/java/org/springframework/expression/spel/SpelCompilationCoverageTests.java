@@ -6955,6 +6955,82 @@ public class SpelCompilationCoverageTests extends AbstractExpressionTests {
 			assertThat(expression.getValue(context)).isNull();
 			assertThat(getAst().getExitDescriptor()).isEqualTo(exitDescriptor);
 		}
+
+		@ParameterizedTest
+		@MethodSource
+		void nullSafeOperatorOnOptionalDeclaredAsObject(String expressionString, Object value,
+				Object expected) {
+			expression = parser.parseExpression(expressionString);
+
+			// 1) Start with non-empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.of(value)));
+			assertThat(expression.getValue(context)).isEqualTo(expected);
+			assertCanCompile(expression);
+			assertIsCompiled(expression);
+			assertThat(expression.getValue(context)).isEqualTo(expected);
+
+			// 2) Switch to empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.empty()));
+			assertThat(expression.getValue(context)).isNull();
+			assertIsCompiled(expression);
+
+			// 3) Switch to the same value without an Optional
+			context.setVariable("holder", new ObjectHolder(value));
+			assertThat(expression.getValue(context)).isEqualTo(expected);
+			assertIsCompiled(expression);
+
+			// 4) Switch to null
+			context.setVariable("holder", new ObjectHolder(null));
+			assertThat(expression.getValue(context)).isNull();
+			assertIsCompiled(expression);
+		}
+
+		static Stream<Arguments> nullSafeOperatorOnOptionalDeclaredAsObject() {
+			return Stream.of(
+					Arguments.of("#holder.value?.name", new Jedi("Yoda"), "Yoda"),
+					Arguments.of("#holder.value?.salutation('Master')", new Jedi("Yoda"), "Master Yoda"),
+					Arguments.of("#holder.value?.[1]", List.of("banana", "lemon"), "lemon"));
+		}
+
+		@Test
+		void nullSafeIndexOnOptionalDeclaredAsObjectCompiledBeforeOptional() {
+			List<String> fruits = List.of("banana", "lemon");
+			expression = parser.parseExpression("#holder.value?.[1]");
+
+			// 1) Start with the value without an Optional
+			context.setVariable("holder", new ObjectHolder(fruits));
+			assertThat(expression.getValue(context)).isEqualTo("lemon");
+			assertCanCompile(expression);
+			assertIsCompiled(expression);
+
+			// 2) Switch to non-empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.of(fruits)));
+			assertThat(expression.getValue(context)).isEqualTo("lemon");
+			assertIsCompiled(expression);
+
+			// 3) Switch to empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.empty()));
+			assertThat(expression.getValue(context)).isNull();
+			assertIsCompiled(expression);
+		}
+
+		@Test
+		void nullSafeOperatorOnOptionalDeclaredAsObjectAccessingOptionalProperty() {
+			// "present" is a property of the Optional itself, so the Optional is not unwrapped.
+			expression = parser.parseExpression("#holder.value?.present");
+
+			context.setVariable("holder", new ObjectHolder(Optional.of(new Jedi("Yoda"))));
+			assertThat(expression.getValue(context)).isEqualTo(true);
+			context.setVariable("holder", new ObjectHolder(Optional.empty()));
+			assertThat(expression.getValue(context)).isEqualTo(false);
+			assertCanCompile(expression);
+			assertIsCompiled(expression);
+			assertThat(expression.getValue(context)).isEqualTo(false);
+
+			context.setVariable("holder", new ObjectHolder(Optional.of(new Jedi("Yoda"))));
+			assertThat(expression.getValue(context)).isEqualTo(true);
+			assertIsCompiled(expression);
+		}
 	}
 
 	/**
@@ -7032,6 +7108,80 @@ public class SpelCompilationCoverageTests extends AbstractExpressionTests {
 			assertCanCompile(expression);
 			assertIsCompiled(expression);
 			assertThat(getAst().getExitDescriptor()).isEqualTo(exitDescriptor);
+		}
+
+		@ParameterizedTest
+		@MethodSource
+		void elvisOperatorOnOptionalDeclaredAsObject(String expressionString, Object elseValue,
+				String exitDescriptor) {
+			Jedi yoda = new Jedi("Yoda");
+			expression = parser.parseExpression(expressionString);
+
+			// 1) Start with non-empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.of(yoda)));
+			assertThat(expression.getValue(context)).isEqualTo(yoda);
+
+			// 2) Switch to empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.empty()));
+			assertThat(expression.getValue(context)).isEqualTo(elseValue);
+			assertCanCompile(expression);
+			assertIsCompiled(expression);
+			assertThat(expression.getValue(context)).isEqualTo(elseValue);
+			assertThat(getAst().getExitDescriptor()).isEqualTo(exitDescriptor);
+
+			// 3) Switch back to non-empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.of(yoda)));
+			assertThat(expression.getValue(context)).isEqualTo(yoda);
+			assertIsCompiled(expression);
+
+			// 4) Switch to the same value without an Optional
+			context.setVariable("holder", new ObjectHolder(yoda));
+			assertThat(expression.getValue(context)).isEqualTo(yoda);
+			assertIsCompiled(expression);
+
+			// 5) Switch to null
+			context.setVariable("holder", new ObjectHolder(null));
+			assertThat(expression.getValue(context)).isEqualTo(elseValue);
+			assertIsCompiled(expression);
+		}
+
+		static Stream<Arguments> elvisOperatorOnOptionalDeclaredAsObject() {
+			// Object for a non-matching else type, since the Elvis operator uses
+			// "the easiest to compute common supertype" if the types for the
+			// LHS and RHS do not match.
+			return Stream.of(
+					argumentSet("non-matching else type",
+							"#holder.value ?: 'unknown'", "unknown",
+							CodeFlow.toDescriptor(Object.class)),
+					argumentSet("matching else type",
+							"#holder.value ?: #jedi('unknown')", new Jedi("unknown"),
+							CodeFlow.toDescriptor(Jedi.class)));
+		}
+
+		@Test
+		void elvisOperatorOnOptionalDeclaredAsObjectCompiledBeforeOptional() {
+			Jedi yoda = new Jedi("Yoda");
+			expression = parser.parseExpression("#holder.value ?: 'unknown'");
+
+			// 1) Start with the value without an Optional
+			context.setVariable("holder", new ObjectHolder(yoda));
+			assertThat(expression.getValue(context)).isEqualTo(yoda);
+
+			// 2) Switch to null
+			context.setVariable("holder", new ObjectHolder(null));
+			assertThat(expression.getValue(context)).isEqualTo("unknown");
+			assertCanCompile(expression);
+			assertIsCompiled(expression);
+
+			// 3) Switch to non-empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.of(yoda)));
+			assertThat(expression.getValue(context)).isEqualTo(yoda);
+			assertIsCompiled(expression);
+
+			// 4) Switch to empty Optional
+			context.setVariable("holder", new ObjectHolder(Optional.empty()));
+			assertThat(expression.getValue(context)).isEqualTo("unknown");
+			assertIsCompiled(expression);
 		}
 	}
 
@@ -8326,6 +8476,20 @@ public class SpelCompilationCoverageTests extends AbstractExpressionTests {
 	public static class LongHolder {
 
 		public Long someLong = 3L;
+	}
+
+
+	public static class ObjectHolder {
+
+		private final @Nullable Object value;
+
+		public ObjectHolder(@Nullable Object value) {
+			this.value = value;
+		}
+
+		public @Nullable Object getValue() {
+			return this.value;
+		}
 	}
 
 
